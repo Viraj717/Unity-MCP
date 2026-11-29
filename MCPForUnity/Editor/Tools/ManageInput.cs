@@ -50,7 +50,7 @@ namespace MCPForUnity.Editor.Tools
                 Dispatch(from, PointerEventData.InputButton.Left, false, out dispatched, out dispatchedHandler);
                 return new SuccessResponse("Input System mouse event processed by the running game.", new { action, target = dispatched != null ? dispatched.name : null, handler = dispatchedHandler, position = new[] { from.x, from.y }, playMode = true, simulator = (p["coordinate_space"] ?? p["coordinateSpace"])?.ToString() == "device_simulator", inputBackend = injected.backend });
             }
-            catch (Exception ex) { return new ErrorResponse("Input dispatch failed: " + ex.Message); }
+            catch (Exception ex) { return new ErrorResponse("Input dispatch failed: " + ex); }
         }
 
         private static bool TryPoint(JToken raw, string target, out Vector2 point)
