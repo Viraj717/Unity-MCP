@@ -29,7 +29,7 @@ namespace MCPForUnity.Runtime.Helpers
         private IEnumerator Run(Vector2 position, int clicks, TaskCompletionSource<(bool, string, string)> tcs)
         {
             const string backend = "Input System Mouse";
-            string error = ResolveMouse(out object inputSystem, out object pos, out object button);
+            string error = ResolveMouse(out object inputSystem, out object mouse, out Type mouseStateType, out object leftButton);
             if (error != null)
             {
                 tcs.TrySetResult((false, error, "unavailable"));
@@ -37,17 +37,15 @@ namespace MCPForUnity.Runtime.Helpers
                 yield break;
             }
 
-            error = QueueDelta(inputSystem, pos, position, typeof(Vector2));
-            if (error == null) error = QueueDelta(inputSystem, button, 0f, typeof(float));
+            error = QueueMouseState(inputSystem, mouse, mouseStateType, leftButton, position, false);
             if (error != null) { tcs.TrySetResult((false, error, backend)); Destroy(gameObject); yield break; }
             yield return null;
             for (int i = 0; i < clicks; i++)
             {
-                error = QueueDelta(inputSystem, pos, position, typeof(Vector2));
-                if (error == null) error = QueueDelta(inputSystem, button, 1f, typeof(float));
+                error = QueueMouseState(inputSystem, mouse, mouseStateType, leftButton, position, true);
                 if (error != null) { tcs.TrySetResult((false, error, backend)); Destroy(gameObject); yield break; }
                 yield return null;
-                error = QueueDelta(inputSystem, button, 0f, typeof(float));
+                error = QueueMouseState(inputSystem, mouse, mouseStateType, leftButton, position, false);
                 if (error != null) { tcs.TrySetResult((false, error, backend)); Destroy(gameObject); yield break; }
                 yield return null;
             }
@@ -55,27 +53,30 @@ namespace MCPForUnity.Runtime.Helpers
             Destroy(gameObject);
         }
 
-        private static string ResolveMouse(out object inputSystem, out object position, out object button)
+        private static string ResolveMouse(out object inputSystem, out object mouse, out Type mouseStateType, out object leftButton)
         {
-            inputSystem = position = button = null;
+            inputSystem = mouse = leftButton = null;
+            mouseStateType = null;
             try
             {
                 var assemblies = AppDomain.CurrentDomain.GetAssemblies();
                 Type Find(string name) { foreach (var assembly in assemblies) { var type = assembly.GetType(name, false); if (type != null) return type; } return null; }
                 Type inputSystemType = Find("UnityEngine.InputSystem.InputSystem");
                 Type mouseType = Find("UnityEngine.InputSystem.Mouse");
-                if (inputSystemType == null || mouseType == null) return "This project has no Input System package for gameplay input injection.";
-                object mouse = mouseType.GetProperty("current", StaticPublic)?.GetValue(null);
+                mouseStateType = Find("UnityEngine.InputSystem.LowLevel.MouseState");
+                Type mouseButtonType = Find("UnityEngine.InputSystem.LowLevel.MouseButton");
+                if (inputSystemType == null || mouseType == null || mouseStateType == null || mouseButtonType == null)
+                    return "This project has no compatible Input System mouse state for gameplay input injection.";
+                mouse = mouseType.GetProperty("current", StaticPublic)?.GetValue(null);
                 if (mouse == null) return "Input System has no active Mouse device to receive the click.";
                 inputSystem = inputSystemType;
-                position = mouseType.GetProperty("position")?.GetValue(mouse);
-                button = mouseType.GetProperty("leftButton")?.GetValue(mouse);
-                return position == null || button == null ? "Could not resolve Input System Mouse controls." : null;
+                leftButton = Enum.Parse(mouseButtonType, "Left");
+                return null;
             }
             catch (Exception ex) { return "Could not initialize Input System mouse: " + ex.GetBaseException().Message; }
         }
 
-        private static string QueueDelta(object inputSystemObject, object control, object value, Type valueType)
+        private static string QueueMouseState(object inputSystemObject, object mouse, Type stateType, object leftButton, Vector2 position, bool pressed)
         {
             try
             {
@@ -83,12 +84,16 @@ namespace MCPForUnity.Runtime.Helpers
                 MethodInfo method = null;
                 foreach (var candidate in inputSystem.GetMethods(StaticPublic))
                 {
-                    if (candidate.Name != "QueueDeltaStateEvent" || !candidate.IsGenericMethodDefinition || candidate.GetParameters().Length != 3) continue;
+                    if (candidate.Name != "QueueStateEvent" || !candidate.IsGenericMethodDefinition || candidate.GetParameters().Length != 3) continue;
                     method = candidate;
                     break;
                 }
-                if (method == null) return "InputSystem.QueueDeltaStateEvent was not found.";
-                method.MakeGenericMethod(valueType).Invoke(null, new[] { control, value, (object)-1d });
+                if (method == null) return "InputSystem.QueueStateEvent was not found.";
+                object state = Activator.CreateInstance(stateType);
+                stateType.GetField("position", BindingFlags.Public | BindingFlags.Instance)?.SetValue(state, position);
+                var withButton = stateType.GetMethod("WithButton", BindingFlags.Public | BindingFlags.Instance);
+                state = withButton.Invoke(state, new[] { leftButton, (object)pressed });
+                method.MakeGenericMethod(stateType).Invoke(null, new[] { mouse, state, (object)-1d });
                 return null;
             }
             catch (Exception ex) { return "Could not queue Input System event: " + ex.GetBaseException().Message; }
