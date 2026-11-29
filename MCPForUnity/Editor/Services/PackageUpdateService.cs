@@ -15,14 +15,14 @@ namespace MCPForUnity.Editor.Services
     public class PackageUpdateService : IPackageUpdateService
     {
         private const int DefaultRequestTimeoutMs = 3000;
-        private const string LastCheckDateKey = EditorPrefKeys.LastUpdateCheck;
-        private const string CachedVersionKey = EditorPrefKeys.LatestKnownVersion;
-        private const string LastBetaCheckDateKey = EditorPrefKeys.LastUpdateCheck + ".beta";
-        private const string CachedBetaVersionKey = EditorPrefKeys.LatestKnownVersion + ".beta";
+        private const string LastCheckDateKey = EditorPrefKeys.LastUpdateCheck + ".viraj";
+        private const string CachedVersionKey = EditorPrefKeys.LatestKnownVersion + ".viraj";
+        private const string LastBetaCheckDateKey = EditorPrefKeys.LastUpdateCheck + ".viraj.beta";
+        private const string CachedBetaVersionKey = EditorPrefKeys.LatestKnownVersion + ".viraj.beta";
         private const string LastAssetStoreCheckDateKey = EditorPrefKeys.LastAssetStoreUpdateCheck;
         private const string CachedAssetStoreVersionKey = EditorPrefKeys.LatestKnownAssetStoreVersion;
-        private const string MainPackageJsonUrl = "https://raw.githubusercontent.com/CoplayDev/unity-mcp/main/MCPForUnity/package.json";
-        private const string BetaPackageJsonUrl = "https://raw.githubusercontent.com/CoplayDev/unity-mcp/beta/MCPForUnity/package.json";
+        private const string MainPackageJsonUrl = "https://raw.githubusercontent.com/Viraj717/Unity-MCP/main/MCPForUnity/package.json";
+        private const string BetaPackageJsonUrl = "https://raw.githubusercontent.com/Viraj717/Unity-MCP/beta/MCPForUnity/package.json";
         private const string AssetStoreVersionUrl = "https://gqoqjkkptwfbkwyssmnj.supabase.co/storage/v1/object/public/coplay-images/assetstoreversion.json";
 
         /// <inheritdoc/>
@@ -346,7 +346,7 @@ namespace MCPForUnity.Editor.Services
             try
             {
                 // GitHub API endpoint (Option 1 - has rate limits):
-                // https://api.github.com/repos/CoplayDev/unity-mcp/releases/latest
+                // https://api.github.com/repos/Viraj717/Unity-MCP/releases/latest
                 //
                 // We use Option 2 (package.json directly) because:
                 // - No API rate limits (GitHub serves raw files freely)

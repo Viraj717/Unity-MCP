@@ -26,6 +26,11 @@
     align-items: center;
 }
 
+.header-title-group {
+    flex-direction: column;
+    justify-content: center;
+}
+
 .header-logo {
     width: 30px;
     height: 30px;
@@ -37,6 +42,12 @@
     font-size: 16px;
     -unity-font-style: bold;
     letter-spacing: 0.5px;
+}
+
+.header-author {
+    font-size: 10px;
+    color: rgba(180, 210, 255, 0.85);
+    margin-top: 1px;
 }
 
 .header-version {
