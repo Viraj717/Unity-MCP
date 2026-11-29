@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using MCPForUnity.Editor.Helpers;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
@@ -12,7 +13,7 @@ namespace MCPForUnity.Editor.Tools
     [McpForUnityTool("manage_input")]
     public static class ManageInput
     {
-        public static object HandleCommand(JObject p)
+        public static async Task<object> HandleCommand(JObject p)
         {
             if (p == null) return new ErrorResponse("Parameters cannot be null.");
             string action = p["action"]?.ToString()?.ToLowerInvariant();
@@ -42,14 +43,12 @@ namespace MCPForUnity.Editor.Tools
                 }
 
                 int count = action == "double_click" ? 2 : 1;
+                var injected = await InputEventDriver.SendMouseAsync(from, count);
+                if (!injected.success) return new ErrorResponse(injected.message);
                 GameObject dispatched = null;
                 string dispatchedHandler = null;
-                for (int i = 0; i < count; i++)
-                {
-                    if (!Dispatch(from, PointerEventData.InputButton.Left, false, out dispatched, out dispatchedHandler))
-                        return new ErrorResponse("No interactive UI handler or 2D/3D collider was hit at that point.");
-                }
-                return new SuccessResponse("Pointer action dispatched.", new { action, target = dispatched != null ? dispatched.name : null, handler = dispatchedHandler, position = new[] { from.x, from.y }, playMode = true, simulator = (p["coordinate_space"] ?? p["coordinateSpace"])?.ToString() == "device_simulator" });
+                Dispatch(from, PointerEventData.InputButton.Left, false, out dispatched, out dispatchedHandler);
+                return new SuccessResponse("Input System mouse event processed by the running game.", new { action, target = dispatched != null ? dispatched.name : null, handler = dispatchedHandler, position = new[] { from.x, from.y }, playMode = true, simulator = (p["coordinate_space"] ?? p["coordinateSpace"])?.ToString() == "device_simulator", inputBackend = injected.backend });
             }
             catch (Exception ex) { return new ErrorResponse("Input dispatch failed: " + ex.Message); }
         }
