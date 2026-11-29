@@ -226,6 +226,13 @@ namespace MCPForUnity.Editor.Helpers
                 return resolved;
             }
 
+            // A project-owned fork ships its Python server in the sibling Server directory, and
+            // GitHub UPM installs can derive the same source from Packages/manifest.json. This
+            // keeps the Unity package and MCP server on the same independently updatable fork.
+            string forkSource = GetForkServerPackageSource();
+            if (!string.IsNullOrEmpty(forkSource))
+                return forkSource;
+
             // Default to PyPI package (avoids Windows long path issues with git clone)
             string version = GetPackageVersion();
             if (version == "unknown")
@@ -242,6 +249,56 @@ namespace MCPForUnity.Editor.Helpers
             }
 
             return $"mcpforunityserver=={version}";
+        }
+
+        private static string GetForkServerPackageSource()
+        {
+            try
+            {
+                PackageInfo packageInfo = PackageInfo.FindForAssembly(typeof(AssetPathUtility).Assembly);
+                string resolvedPath = packageInfo != null ? packageInfo.resolvedPath : null;
+                if (!string.IsNullOrEmpty(resolvedPath))
+                {
+                    DirectoryInfo packageDirectory = new DirectoryInfo(resolvedPath);
+                    DirectoryInfo repositoryDirectory = packageDirectory.Parent;
+                    string localServer = repositoryDirectory == null ? null : Path.Combine(repositoryDirectory.FullName, "Server");
+                    if (!string.IsNullOrEmpty(localServer) && File.Exists(Path.Combine(localServer, "pyproject.toml")))
+                        return localServer;
+                }
+
+                string projectRoot = Directory.GetParent(Application.dataPath)?.FullName;
+                string manifestPath = string.IsNullOrEmpty(projectRoot) ? null : Path.Combine(projectRoot, "Packages", "manifest.json");
+                if (string.IsNullOrEmpty(manifestPath) || !File.Exists(manifestPath))
+                    return null;
+
+                JObject manifest = JObject.Parse(File.ReadAllText(manifestPath));
+                string dependency = manifest["dependencies"]?["com.viraj.unity-mcp"]?.ToString();
+                if (string.IsNullOrWhiteSpace(dependency))
+                    return null;
+
+                // UPM URL: https://github.com/owner/repo.git?path=/MCPForUnity#main
+                // uv URL:  git+https://github.com/owner/repo.git@main#subdirectory=Server
+                if (!dependency.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+                    return null;
+                int fragmentIndex = dependency.LastIndexOf('#');
+                if (fragmentIndex <= 0 || fragmentIndex == dependency.Length - 1)
+                    return null;
+
+                string revision = dependency.Substring(fragmentIndex + 1);
+                string repositoryUrl = dependency.Substring(0, fragmentIndex);
+                int queryIndex = repositoryUrl.IndexOf('?');
+                if (queryIndex >= 0)
+                    repositoryUrl = repositoryUrl.Substring(0, queryIndex);
+                if (!repositoryUrl.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
+                    repositoryUrl += ".git";
+
+                return "git+" + repositoryUrl + "@" + revision + "#subdirectory=Server";
+            }
+            catch (Exception ex)
+            {
+                McpLog.Debug("Could not resolve the fork's Python server source: " + ex.Message);
+                return null;
+            }
         }
 
         /// <summary>

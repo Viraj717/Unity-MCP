@@ -67,8 +67,9 @@ ALL_ACTIONS = SETUP_ACTIONS + CREATION_ACTIONS + CONFIGURATION_ACTIONS + EXTENSI
         "(use only when you need a specific viewpoint without UI). "
         "Supports include_image=true for inline base64 PNG, "
         "batch='surround' for 6-angle contact sheet, batch='orbit' for configurable grid, "
-        "view_target/view_position for positioned capture, and capture_source='scene_view' to capture "
-        "the active Unity Scene View viewport.\n"
+        "view_target/view_position for positioned capture, capture_source='scene_view' to capture "
+        "the active Unity Scene View viewport, or capture_source='device_simulator' to capture the "
+        "selected Device Simulator render output without using a camera.\n"
         "- screenshot_multiview: Shorthand for screenshot with batch='surround' and include_image=true."
     ),
     annotations=ToolAnnotations(
@@ -102,9 +103,10 @@ async def manage_camera(
         "If true, return screenshot as inline base64 PNG. Default false."] = None,
     max_resolution: Annotated[int | str | None,
         "Max resolution (longest edge px) for inline image. Default 640."] = None,
-    capture_source: Annotated[Literal["game_view", "scene_view"] | None,
+    capture_source: Annotated[Literal["game_view", "scene_view", "device_simulator"] | None,
         "Screenshot source. 'game_view' (default) captures the game/camera path; "
-        "'scene_view' captures the active Unity Scene View viewport."] = None,
+        "'scene_view' captures the active Unity Scene View viewport; 'device_simulator' captures "
+        "the selected Device Simulator render output and reports its device metadata."] = None,
     batch: Annotated[str | None,
         "Batch capture mode: 'surround' (6 angles) or 'orbit' (configurable grid)."] = None,
     view_target: Annotated[str | int | list[float] | None,

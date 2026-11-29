@@ -501,10 +501,10 @@ def build_screenshot_params(
         params["maxResolution"] = coerced_max_resolution
     if capture_source is not None:
         normalized_capture_source = str(capture_source).strip().lower()
-        if normalized_capture_source not in {"game_view", "scene_view"}:
+        if normalized_capture_source not in {"game_view", "scene_view", "device_simulator"}:
             return {
                 "success": False,
-                "message": "capture_source must be either 'game_view' or 'scene_view'.",
+                "message": "capture_source must be 'game_view', 'scene_view', or 'device_simulator'.",
             }
         params["captureSource"] = normalized_capture_source
     if batch:
@@ -568,5 +568,18 @@ def build_screenshot_params(
                 "success": False,
                 "message": "capture_source='scene_view' does not support camera selection.",
             }
+
+    if params.get("captureSource") == "device_simulator":
+        if coerced_super_size is not None and coerced_super_size > 1:
+            return {
+                "success": False,
+                "message": "capture_source='device_simulator' uses the device's effective resolution; super_size above 1 is unsupported.",
+            }
+        if batch:
+            return {"success": False, "message": "capture_source='device_simulator' does not support batch modes."}
+        if view_position is not None or view_rotation is not None or view_target is not None:
+            return {"success": False, "message": "capture_source='device_simulator' uses the current device preview; view targets and positions are unsupported."}
+        if camera:
+            return {"success": False, "message": "capture_source='device_simulator' never accepts a camera override."}
 
     return None

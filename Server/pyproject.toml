@@ -1,7 +1,7 @@
 [project]
 name = "mcpforunityserver"
-version = "10.3.0"
-description = "MCP for Unity Server: A Unity package for Unity Editor integration via the Model Context Protocol (MCP)."
+version = "1.0.0"
+description = "Viraj's maintained fork of the MCP for Unity server, for Unity Editor integration via the Model Context Protocol (MCP)."
 readme = "README.md"
 license = "MIT"
 authors = [

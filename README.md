@@ -1,3 +1,13 @@
+# Viraj's Unity MCP fork
+
+This GitHub repository is a maintained fork of [CoplayDev MCP for Unity](https://github.com/CoplayDev/unity-mcp). It keeps the upstream editor window and tool suite, adds a dedicated Device Simulator capture route, and carries its own Unity package and Python server versions. The upstream MIT license and notices are preserved. See [FORK.md](FORK.md) for installation, update, compatibility, and change details.
+
+For Unity Package Manager, use the repository URL with the package path:
+
+```text
+https://github.com/<owner>/<repository>.git?path=/MCPForUnity#main
+```
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-header-dark.png">

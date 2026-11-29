@@ -618,6 +618,15 @@ namespace MCPForUnity.Editor.Windows.Components.Tools
             multiviewButton.style.marginLeft = 4;
             multiviewButton.tooltip = "Capture a 6-angle contact sheet around the scene centre. Default: Assets/Screenshots (configurable in Advanced).";
 
+            var simulatorButton = new Button(OnDeviceSimulatorScreenshotClicked)
+            {
+                text = "Device Simulator"
+            };
+            simulatorButton.AddToClassList("tool-action-button");
+            simulatorButton.style.marginTop = 4;
+            simulatorButton.style.marginLeft = 4;
+            simulatorButton.tooltip = "Capture the selected Device Simulator screen at its effective resolution. Never uses a camera fallback.";
+
             var captureLabel = new Label("Capture:");
             captureLabel.style.marginTop = 6;
             captureLabel.style.unityFontStyleAndWeight = UnityEngine.FontStyle.Normal;
@@ -628,6 +637,7 @@ namespace MCPForUnity.Editor.Windows.Components.Tools
             row.Add(gameViewButton);
             row.Add(sceneViewButton);
             row.Add(multiviewButton);
+            row.Add(simulatorButton);
 
             actions.Add(captureLabel);
             actions.Add(row);
@@ -783,6 +793,24 @@ namespace MCPForUnity.Editor.Windows.Components.Tools
             catch (Exception ex)
             {
                 McpLog.Error($"Failed to capture multiview: {ex.Message}");
+            }
+        }
+
+        private void OnDeviceSimulatorScreenshotClicked()
+        {
+            try
+            {
+                var response = ManageScene.ExecuteDeviceSimulatorScreenshot();
+                if (response is SuccessResponse success && !string.IsNullOrWhiteSpace(success.Message))
+                    McpLog.Info(success.Message);
+                else if (response is ErrorResponse error && !string.IsNullOrWhiteSpace(error.Error))
+                    McpLog.Error(error.Error);
+                else
+                    McpLog.Info("Device Simulator capture requested.");
+            }
+            catch (Exception ex)
+            {
+                McpLog.Error("Device Simulator capture failed: " + ex.Message);
             }
         }
 

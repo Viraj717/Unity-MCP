@@ -30,7 +30,7 @@ namespace MCPForUnity.Editor.Tools
 
             // screenshot: camera selection, inline image, batch, view positioning
             public string camera { get; set; }
-            public string captureSource { get; set; }   // "game_view" (default) or "scene_view"
+            public string captureSource { get; set; }   // game_view, scene_view, or device_simulator
             public bool? includeImage { get; set; }
             public int? maxResolution { get; set; }
             public string outputFolder { get; set; }    // optional override; null falls back to user pref / Assets/Screenshots
@@ -324,6 +324,20 @@ namespace MCPForUnity.Editor.Tools
             return CaptureScreenshot(cmd);
         }
 
+        /// <summary>Captures the currently selected Device Simulator render texture with no camera fallback.</summary>
+        public static object ExecuteDeviceSimulatorScreenshot(string fileName = null, bool includeImage = false, int maxResolution = 0)
+        {
+            var cmd = new SceneCommand
+            {
+                action = "screenshot",
+                captureSource = "device_simulator",
+                fileName = fileName ?? string.Empty,
+                includeImage = includeImage,
+                maxResolution = maxResolution,
+            };
+            return CaptureScreenshot(cmd);
+        }
+
         /// <summary>
         /// Captures a 6-angle contact-sheet around the scene bounds centre.
         /// Public so the tools UI can reuse the same logic.
@@ -526,10 +540,20 @@ namespace MCPForUnity.Editor.Tools
                     ? "game_view"
                     : cmd.captureSource.Trim().ToLowerInvariant();
 
-                if (captureSource != "game_view" && captureSource != "scene_view")
+                if (captureSource != "game_view" && captureSource != "scene_view" && captureSource != "device_simulator")
                 {
                     return new ErrorResponse(
-                        $"Invalid capture_source '{cmd.captureSource}'. Valid values: 'game_view', 'scene_view'.");
+                        $"Invalid capture_source '{cmd.captureSource}'. Valid values: 'game_view', 'scene_view', 'device_simulator'.");
+                }
+
+                if (captureSource == "device_simulator")
+                {
+                    if (!string.IsNullOrEmpty(cmd.batch) || cmd.viewPosition.HasValue || cmd.viewRotation.HasValue ||
+                        (cmd.viewTarget != null && cmd.viewTarget.Type != JTokenType.Null) || !string.IsNullOrEmpty(cameraRef))
+                    {
+                        return new ErrorResponse("capture_source='device_simulator' captures the currently selected Device Simulator profile and does not accept camera, batch, or view-position parameters.");
+                    }
+                    return CaptureDeviceSimulatorScreenshot(cmd, fileName, resolvedSuperSize, includeImage, maxResolution);
                 }
 
                 if (captureSource == "scene_view")
@@ -750,6 +774,54 @@ namespace MCPForUnity.Editor.Tools
             }
 
             return data;
+        }
+
+        private static object CaptureDeviceSimulatorScreenshot(SceneCommand cmd, string fileName, int superSize, bool includeImage, int maxResolution)
+        {
+            try
+            {
+                string folderOverride = ScreenshotPreferences.Resolve(cmd.outputFolder);
+                Dictionary<string, object> simulatorMetadata;
+                ScreenshotCaptureResult result = EditorWindowScreenshotUtility.CaptureDeviceSimulatorToProject(
+                    fileName,
+                    superSize,
+                    ensureUniqueFileName: true,
+                    includeImage: includeImage,
+                    maxResolution: maxResolution,
+                    simulatorMetadata: out simulatorMetadata,
+                    folderOverride: folderOverride);
+
+                if (ScreenshotUtility.IsUnderAssets(result.ProjectRelativePath))
+                    AssetDatabase.ImportAsset(result.ProjectRelativePath, ImportAssetOptions.ForceSynchronousImport);
+
+                var data = new Dictionary<string, object>
+                {
+                    { "path", result.ProjectRelativePath },
+                    { "fullPath", result.FullPath },
+                    { "superSize", 1 },
+                    { "isAsync", false },
+                    { "captureSource", "device_simulator" },
+                    { "camera", "none" },
+                };
+                foreach (var item in simulatorMetadata)
+                    data[item.Key] = item.Value;
+                if (includeImage && result.ImageBase64 != null)
+                {
+                    data["imageBase64"] = result.ImageBase64;
+                    data["imageWidth"] = result.ImageWidth;
+                    data["imageHeight"] = result.ImageHeight;
+                }
+
+                string device = simulatorMetadata.ContainsKey("device") ? simulatorMetadata["device"].ToString() : "selected device";
+                string orientation = simulatorMetadata.ContainsKey("orientation") ? simulatorMetadata["orientation"].ToString() : "orientation unavailable";
+                return new SuccessResponse(
+                    $"Device Simulator preview captured to '{result.ProjectRelativePath}' ({device}, {orientation}); no camera fallback was used.",
+                    data);
+            }
+            catch (Exception ex)
+            {
+                return new ErrorResponse("Device Simulator capture failed: " + ex.Message + " No camera fallback was used.");
+            }
         }
 
         private static async Task<object> CaptureCompositedScreenshotAsync(

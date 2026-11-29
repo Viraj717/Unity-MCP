@@ -27,6 +27,226 @@ namespace MCPForUnity.Editor.Helpers
         };
 
         /// <summary>
+        /// Captures the Device Simulator's own rendered screen texture. This deliberately avoids
+        /// Camera and ScreenCapture fallbacks. Simulator types are optional Editor APIs, so the
+        /// adapter uses constrained reflection and does not add an assembly reference.
+        /// </summary>
+        public static ScreenshotCaptureResult CaptureDeviceSimulatorToProject(
+            string fileName,
+            int superSize,
+            bool ensureUniqueFileName,
+            bool includeImage,
+            int maxResolution,
+            out Dictionary<string, object> simulatorMetadata,
+            string folderOverride = null)
+        {
+            simulatorMetadata = new Dictionary<string, object>();
+            if (Application.isBatchMode)
+                throw new InvalidOperationException("Device Simulator capture requires an interactive Unity Editor.");
+            if (superSize > 1)
+                throw new InvalidOperationException("Device Simulator capture uses the device's effective resolution; super_size above 1 is unsupported.");
+
+            Type simulatorWindowType = FindDeviceSimulatorWindowType();
+            if (simulatorWindowType == null)
+                throw new InvalidOperationException("This Unity Editor does not expose the Device Simulator module. Install or enable the Unity Device Simulator package.");
+
+            EditorWindow simulatorWindow = null;
+            foreach (UnityEngine.Object candidate in UnityEngine.Resources.FindObjectsOfTypeAll(simulatorWindowType))
+            {
+                simulatorWindow = candidate as EditorWindow;
+                if (simulatorWindow != null)
+                    break;
+            }
+            if (simulatorWindow == null)
+                throw new InvalidOperationException("Open Window > General > Device Simulator and enable a device before requesting a Simulator capture.");
+
+            object main = ReadMember(simulatorWindow, "main");
+            if (main == null)
+                throw new InvalidOperationException("The Device Simulator window is open but not initialized. Enable it and select a device, then retry.");
+
+            object currentDevice = ReadMember(main, "currentDevice", "CurrentDevice");
+            if (currentDevice == null)
+                throw new InvalidOperationException("The Device Simulator has no selected device. Select a device profile and retry.");
+
+            object deviceInfo = ReadMember(currentDevice, "deviceInfo", "DeviceInfo");
+            string deviceName = ReadMember(deviceInfo ?? currentDevice, "friendlyName", "FriendlyName", "name", "Name") as string;
+            if (string.IsNullOrWhiteSpace(deviceName))
+                deviceName = currentDevice.ToString();
+
+            object currentScreen = ReadMember(main, "currentScreen", "CurrentScreen");
+            object screenSimulation = ReadMember(main, "ScreenSimulation", "screenSimulation", "screenSimulationController");
+            int width = ReadInt(currentScreen, "width", "Width");
+            int height = ReadInt(currentScreen, "height", "Height");
+            object targetSizeValue = ReadMember(main, "targetSize", "TargetSize");
+            Vector2 targetSize = targetSizeValue is Vector2 ? (Vector2)targetSizeValue : Vector2.zero;
+            if (width <= 0) width = Mathf.RoundToInt(targetSize.x);
+            if (height <= 0) height = Mathf.RoundToInt(targetSize.y);
+            if (width <= 0 || height <= 0)
+                throw new InvalidOperationException("Could not read the selected Simulator device's effective resolution.");
+
+            string orientation = ReadMember(screenSimulation, "orientation", "Orientation")?.ToString();
+            if (string.IsNullOrWhiteSpace(orientation))
+                orientation = height >= width ? "Portrait" : "Landscape";
+
+            object safeAreaValue = ReadMember(screenSimulation, "safeArea", "SafeArea");
+            if (!(safeAreaValue is Rect))
+                safeAreaValue = ReadMember(screenSimulation, "ScreenSpaceSafeArea", "screenSpaceSafeArea");
+            Rect? safeArea = safeAreaValue is Rect ? (Rect?)safeAreaValue : null;
+
+            RenderTexture simulatorTexture = FindSimulatorRenderTexture(simulatorWindow);
+            if (simulatorTexture == null || !simulatorTexture.IsCreated() || simulatorTexture.width <= 0 || simulatorTexture.height <= 0)
+                throw new InvalidOperationException("The Simulator screen texture is not ready. Make the Simulator tab visible, enable the device, and retry; no camera fallback was used.");
+
+            Texture2D captured = null;
+            Texture2D downscaled = null;
+            try
+            {
+                RenderTexture previousActive = RenderTexture.active;
+                try
+                {
+                    RenderTexture.active = simulatorTexture;
+                    captured = new Texture2D(simulatorTexture.width, simulatorTexture.height, TextureFormat.RGBA32, false);
+                    captured.ReadPixels(new Rect(0, 0, simulatorTexture.width, simulatorTexture.height), 0, 0);
+                    captured.Apply();
+                }
+                finally
+                {
+                    RenderTexture.active = previousActive;
+                }
+
+                FlipTextureVertically(captured);
+                ScreenshotCaptureResult fileResult = PrepareCaptureResult(fileName, 1, ensureUniqueFileName, folderOverride);
+                byte[] png = captured.EncodeToPNG();
+                File.WriteAllBytes(fileResult.FullPath, png);
+
+                simulatorMetadata["device"] = deviceName;
+                simulatorMetadata["orientation"] = orientation;
+                simulatorMetadata["effectiveResolution"] = new Dictionary<string, int> { { "width", width }, { "height", height } };
+                simulatorMetadata["renderTextureResolution"] = new Dictionary<string, int> { { "width", simulatorTexture.width }, { "height", simulatorTexture.height } };
+                simulatorMetadata["safeArea"] = safeArea.HasValue
+                    ? (object)new Dictionary<string, float> { { "x", safeArea.Value.x }, { "y", safeArea.Value.y }, { "width", safeArea.Value.width }, { "height", safeArea.Value.height } }
+                    : null;
+                simulatorMetadata["isPlaying"] = EditorApplication.isPlaying;
+                simulatorMetadata["captureMode"] = "device_simulator_render_texture";
+
+                if (!includeImage)
+                    return fileResult;
+
+                int targetMax = maxResolution > 0 ? maxResolution : 640;
+                string imageBase64;
+                int imageWidth;
+                int imageHeight;
+                if (captured.width > targetMax || captured.height > targetMax)
+                {
+                    downscaled = ScreenshotUtility.DownscaleTexture(captured, targetMax);
+                    imageBase64 = Convert.ToBase64String(downscaled.EncodeToPNG());
+                    imageWidth = downscaled.width;
+                    imageHeight = downscaled.height;
+                }
+                else
+                {
+                    imageBase64 = Convert.ToBase64String(png);
+                    imageWidth = captured.width;
+                    imageHeight = captured.height;
+                }
+
+                return new ScreenshotCaptureResult(
+                    fileResult.FullPath,
+                    fileResult.ProjectRelativePath,
+                    1,
+                    false,
+                    imageBase64,
+                    imageWidth,
+                    imageHeight);
+            }
+            finally
+            {
+                DestroyTexture(captured);
+                DestroyTexture(downscaled);
+            }
+        }
+
+        private static Type FindDeviceSimulatorWindowType()
+        {
+            const string typeName = "UnityEditor.DeviceSimulation.SimulatorWindow";
+            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                Type type = assembly.GetType(typeName, false);
+                if (type != null)
+                    return type;
+            }
+            try
+            {
+                Assembly simulatorAssembly = Assembly.Load("UnityEditor.DeviceSimulatorModule");
+                return simulatorAssembly.GetType(typeName, false);
+            }
+            catch (Exception ex)
+            {
+                McpLog.Debug("[DeviceSimulatorCapture] Device Simulator module load failed: " + ex.Message);
+                return null;
+            }
+        }
+
+        private static RenderTexture FindSimulatorRenderTexture(EditorWindow simulatorWindow)
+        {
+            // Unity 6's SimulatorWindow derives from PlayModeView. Keep private-member access
+            // constrained to known render-target member names on the Simulator window instance.
+            for (Type type = simulatorWindow.GetType(); type != null; type = type.BaseType)
+            {
+                foreach (string fieldName in new[] { "m_TargetTexture", "m_SimulatorTexture", "m_DeviceSimulatorTexture" })
+                {
+                    FieldInfo field = type.GetField(fieldName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                    if (field == null || !typeof(RenderTexture).IsAssignableFrom(field.FieldType))
+                        continue;
+                    try
+                    {
+                        RenderTexture texture = field.GetValue(simulatorWindow) as RenderTexture;
+                        if (texture != null)
+                            return texture;
+                    }
+                    catch (Exception ex)
+                    {
+                        McpLog.Debug("[DeviceSimulatorCapture] Could not read Simulator render target: " + ex.Message);
+                    }
+                }
+            }
+            return null;
+        }
+
+        private static object ReadMember(object target, params string[] names)
+        {
+            if (target == null)
+                return null;
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            for (Type type = target.GetType(); type != null; type = type.BaseType)
+            {
+                foreach (string name in names)
+                {
+                    PropertyInfo property = type.GetProperty(name, flags | BindingFlags.DeclaredOnly);
+                    if (property != null && property.GetIndexParameters().Length == 0 && property.GetMethod != null)
+                    {
+                        try { return property.GetValue(target, null); }
+                        catch (Exception ex) { McpLog.Debug("[DeviceSimulatorCapture] Could not read '" + name + "': " + ex.Message); }
+                    }
+                    FieldInfo field = type.GetField(name, flags | BindingFlags.DeclaredOnly);
+                    if (field != null)
+                    {
+                        try { return field.GetValue(target); }
+                        catch (Exception ex) { McpLog.Debug("[DeviceSimulatorCapture] Could not read '" + name + "': " + ex.Message); }
+                    }
+                }
+            }
+            return null;
+        }
+
+        private static int ReadInt(object target, params string[] names)
+        {
+            object value = ReadMember(target, names);
+            try { return value == null ? 0 : Convert.ToInt32(value); }
+            catch { return 0; }
+        }
+
+        /// <summary>
         /// Captures the active Scene View viewport to a PNG asset.
         /// </summary>
         /// <param name="sceneView">Scene View window to capture.</param>
