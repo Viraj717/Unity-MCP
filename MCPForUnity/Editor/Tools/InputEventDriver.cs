@@ -23,58 +23,72 @@ namespace MCPForUnity.Editor.Tools
         private IEnumerator Run(Vector2 position, int clicks, TaskCompletionSource<(bool, string, string)> tcs)
         {
             string backend = "Input System Mouse";
-            try
+            object inputSystem;
+            object pos;
+            object button;
+            string error = ResolveMouse(out inputSystem, out pos, out button);
+            if (error != null)
             {
-                var asm = AppDomain.CurrentDomain.GetAssemblies();
-                Type Find(string name) { foreach (var a in asm) { var t = a.GetType(name, false); if (t != null) return t; } return null; }
-                Type inputSystem = Find("UnityEngine.InputSystem.InputSystem");
-                Type mouseType = Find("UnityEngine.InputSystem.Mouse");
-                if (inputSystem == null || mouseType == null)
-                {
-                    tcs.TrySetResult((false, "This project has no Input System package. Direct EventSystem fallback is not used for gameplay clicks because it cannot trigger scripts polling device input.", "unavailable"));
-                    Destroy(gameObject);
-                    yield break;
-                }
-
-                object mouse = mouseType.GetProperty("current", StaticPublic)?.GetValue(null);
-                if (mouse == null)
-                {
-                    tcs.TrySetResult((false, "Input System has no active Mouse device to receive the click.", "unavailable"));
-                    Destroy(gameObject);
-                    yield break;
-                }
-                object pos = mouseType.GetProperty("position")?.GetValue(mouse);
-                object button = mouseType.GetProperty("leftButton")?.GetValue(mouse);
-                if (pos == null || button == null) throw new InvalidOperationException("Could not resolve Mouse position/button controls.");
-
-                QueueDelta(inputSystem, pos, position, typeof(Vector2));
-                QueueDelta(inputSystem, button, 0f, typeof(float));
-                yield return null;
-                for (int i = 0; i < clicks; i++)
-                {
-                    QueueDelta(inputSystem, pos, position, typeof(Vector2));
-                    QueueDelta(inputSystem, button, 1f, typeof(float));
-                    yield return null;
-                    QueueDelta(inputSystem, button, 0f, typeof(float));
-                    yield return null;
-                }
-                tcs.TrySetResult((true, "Input events processed.", backend));
+                tcs.TrySetResult((false, error, "unavailable"));
+                Destroy(gameObject);
+                yield break;
             }
-            catch (Exception ex) { tcs.TrySetResult((false, "Input System injection failed: " + ex.GetBaseException().Message, backend)); }
+
+            error = QueueDelta(inputSystem, pos, position, typeof(Vector2));
+            if (error == null) error = QueueDelta(inputSystem, button, 0f, typeof(float));
+            if (error != null) { tcs.TrySetResult((false, error, backend)); Destroy(gameObject); yield break; }
+            yield return null;
+            for (int i = 0; i < clicks; i++)
+            {
+                error = QueueDelta(inputSystem, pos, position, typeof(Vector2));
+                if (error == null) error = QueueDelta(inputSystem, button, 1f, typeof(float));
+                if (error != null) { tcs.TrySetResult((false, error, backend)); Destroy(gameObject); yield break; }
+                yield return null;
+                error = QueueDelta(inputSystem, button, 0f, typeof(float));
+                if (error != null) { tcs.TrySetResult((false, error, backend)); Destroy(gameObject); yield break; }
+                yield return null;
+            }
+            tcs.TrySetResult((true, "Input events processed.", backend));
             Destroy(gameObject);
         }
 
-        private static void QueueDelta(Type inputSystem, object control, object value, Type valueType)
+        private static string ResolveMouse(out object inputSystem, out object position, out object button)
         {
-            MethodInfo method = null;
-            foreach (var candidate in inputSystem.GetMethods(StaticPublic))
+            inputSystem = position = button = null;
+            try
             {
-                if (candidate.Name != "QueueDeltaStateEvent" || !candidate.IsGenericMethodDefinition || candidate.GetParameters().Length != 3) continue;
-                method = candidate;
-                break;
+                var assemblies = AppDomain.CurrentDomain.GetAssemblies();
+                Type Find(string name) { foreach (var assembly in assemblies) { var type = assembly.GetType(name, false); if (type != null) return type; } return null; }
+                Type inputSystemType = Find("UnityEngine.InputSystem.InputSystem");
+                Type mouseType = Find("UnityEngine.InputSystem.Mouse");
+                if (inputSystemType == null || mouseType == null) return "This project has no Input System package for gameplay input injection.";
+                object mouse = mouseType.GetProperty("current", StaticPublic)?.GetValue(null);
+                if (mouse == null) return "Input System has no active Mouse device to receive the click.";
+                inputSystem = inputSystemType;
+                position = mouseType.GetProperty("position")?.GetValue(mouse);
+                button = mouseType.GetProperty("leftButton")?.GetValue(mouse);
+                return position == null || button == null ? "Could not resolve Input System Mouse controls." : null;
             }
-            if (method == null) throw new MissingMethodException("InputSystem.QueueDeltaStateEvent was not found.");
-            method.MakeGenericMethod(valueType).Invoke(null, new[] { control, value, (object)-1d });
+            catch (Exception ex) { return "Could not initialize Input System mouse: " + ex.GetBaseException().Message; }
+        }
+
+        private static string QueueDelta(object inputSystemObject, object control, object value, Type valueType)
+        {
+            try
+            {
+                var inputSystem = (Type)inputSystemObject;
+                MethodInfo method = null;
+                foreach (var candidate in inputSystem.GetMethods(StaticPublic))
+                {
+                    if (candidate.Name != "QueueDeltaStateEvent" || !candidate.IsGenericMethodDefinition || candidate.GetParameters().Length != 3) continue;
+                    method = candidate;
+                    break;
+                }
+                if (method == null) return "InputSystem.QueueDeltaStateEvent was not found.";
+                method.MakeGenericMethod(valueType).Invoke(null, new[] { control, value, (object)-1d });
+                return null;
+            }
+            catch (Exception ex) { return "Could not queue Input System event: " + ex.GetBaseException().Message; }
         }
     }
 }
