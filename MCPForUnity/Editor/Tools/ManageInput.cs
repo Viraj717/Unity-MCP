@@ -32,17 +32,21 @@ namespace MCPForUnity.Editor.Tools
                 {
                     if (!TryPoint(p["end_position"], p["end_target"]?.ToString(), out to))
                         return new ErrorResponse("drag requires end_position=[x,y] or end_target.");
-                    if (!Dispatch(from, PointerEventData.InputButton.Left, true, out var dragTarget))
+                    if (!Dispatch(from, PointerEventData.InputButton.Left, true, out var dragTarget, out var dragHandler))
                         return new ErrorResponse("No UI or physics target was hit at the drag start.");
                     DispatchDragEnd(to, dragTarget);
-                    return new SuccessResponse("Drag dispatched.", new { action, start = new[] { from.x, from.y }, end = new[] { to.x, to.y } });
+                    return new SuccessResponse("Drag dispatched.", new { action, target = dragTarget.name, handler = dragHandler, start = new[] { from.x, from.y }, end = new[] { to.x, to.y } });
                 }
 
                 int count = action == "double_click" ? 2 : 1;
-                bool hitAny = false;
-                for (int i = 0; i < count; i++) hitAny |= Dispatch(from, PointerEventData.InputButton.Left, false, out _);
-                if (!hitAny) return new ErrorResponse("No UI or 2D/3D physics target was hit at that point.");
-                return new SuccessResponse("Pointer action dispatched through Unity EventSystem/physics.", new { action, position = new[] { from.x, from.y }, playMode = true, simulator = p["coordinate_space"]?.ToString() == "device_simulator" });
+                GameObject dispatched = null;
+                string dispatchedHandler = null;
+                for (int i = 0; i < count; i++)
+                {
+                    if (!Dispatch(from, PointerEventData.InputButton.Left, false, out dispatched, out dispatchedHandler))
+                        return new ErrorResponse("No interactive UI handler or 2D/3D collider was hit at that point.");
+                }
+                return new SuccessResponse("Pointer action dispatched.", new { action, target = dispatched != null ? dispatched.name : null, handler = dispatchedHandler, position = new[] { from.x, from.y }, playMode = true, simulator = (p["coordinate_space"] ?? p["coordinateSpace"])?.ToString() == "device_simulator" });
             }
             catch (Exception ex) { return new ErrorResponse("Input dispatch failed: " + ex.Message); }
         }
@@ -61,7 +65,12 @@ namespace MCPForUnity.Editor.Tools
             }
             if (go == null) return false;
             var rect = go.GetComponent<RectTransform>();
-            if (rect != null) { point = RectTransformUtility.WorldToScreenPoint(null, rect.position); return true; }
+            if (rect != null)
+            {
+                var canvas = rect.GetComponentInParent<Canvas>();
+                point = RectTransformUtility.WorldToScreenPoint(canvas != null ? canvas.worldCamera : null, rect.position);
+                return true;
+            }
             var renderer = go.GetComponent<Renderer>();
             var collider = go.GetComponent<Collider>();
             var collider2D = go.GetComponent<Collider2D>();
@@ -75,32 +84,38 @@ namespace MCPForUnity.Editor.Tools
 
         private static string GetPath(Transform t) { string s=t.name; while(t.parent!=null){t=t.parent;s=t.name+"/"+s;} return s; }
 
-        private static bool Dispatch(Vector2 position, PointerEventData.InputButton button, bool beginDrag, out GameObject dispatchedTarget)
+        private static bool Dispatch(Vector2 position, PointerEventData.InputButton button, bool beginDrag, out GameObject dispatchedTarget, out string handlerName)
         {
             dispatchedTarget = null;
+            handlerName = null;
             var es = EventSystem.current;
             var data = es != null ? new PointerEventData(es) { position = position, button = button } : null;
             var hits = new List<RaycastResult>();
             if (es != null) es.RaycastAll(data, hits);
-            GameObject hit = hits.Count > 0 ? hits[0].gameObject : null;
-            if (hit != null)
+            // Ignore full-screen graphics/backgrounds that block raycasts but have no handler.
+            // Choose the first hit that can actually consume the requested pointer action.
+            foreach (var hitInfo in hits)
             {
-                dispatchedTarget = hit;
+                var hit = hitInfo.gameObject;
                 var click = ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit);
                 var down = ExecuteEvents.GetEventHandler<IPointerDownHandler>(hit);
-                if (down == null) down = click;
-                data.pointerPressRaycast = hits[0]; data.pointerCurrentRaycast = hits[0];
+                var drag = ExecuteEvents.GetEventHandler<IDragHandler>(hit);
+                if (beginDrag ? drag == null : click == null && down == null) continue;
+                dispatchedTarget = beginDrag ? drag : click ?? down;
+                handlerName = beginDrag ? typeof(IDragHandler).Name : click != null ? typeof(IPointerClickHandler).Name : typeof(IPointerDownHandler).Name;
+                data.pointerPressRaycast = hitInfo; data.pointerCurrentRaycast = hitInfo;
                 data.pointerPress = down; data.rawPointerPress = hit;
                 if (down != null) ExecuteEvents.Execute(down, data, ExecuteEvents.pointerDownHandler);
                 if (beginDrag)
                 {
-                    var drag = ExecuteEvents.GetEventHandler<IDragHandler>(hit);
-                    if (drag != null) { ExecuteEvents.Execute(drag, data, ExecuteEvents.beginDragHandler); ExecuteEvents.Execute(drag, data, ExecuteEvents.dragHandler); }
+                    data.pointerDrag = drag;
+                    ExecuteEvents.Execute(drag, data, ExecuteEvents.beginDragHandler);
+                    ExecuteEvents.Execute(drag, data, ExecuteEvents.dragHandler);
                 }
                 else
                 {
                     if (down != null) ExecuteEvents.Execute(down, data, ExecuteEvents.pointerUpHandler);
-                    if (click != null && click == down) ExecuteEvents.Execute(click, data, ExecuteEvents.pointerClickHandler);
+                    if (click != null && (down == null || click == down)) ExecuteEvents.Execute(click, data, ExecuteEvents.pointerClickHandler);
                 }
                 return true;
             }
@@ -110,9 +125,24 @@ namespace MCPForUnity.Editor.Tools
             {
                 Ray ray = cam.ScreenPointToRay(position);
                 if (UnityEngine.Physics.Raycast(ray, out var h))
-                { dispatchedTarget = h.collider.gameObject; if (data != null) ExecuteEvents.Execute(dispatchedTarget, data, ExecuteEvents.pointerClickHandler); dispatchedTarget.SendMessage("OnMouseDown", SendMessageOptions.DontRequireReceiver); return true; }
+                {
+                    dispatchedTarget = ExecuteEvents.GetEventHandler<IPointerClickHandler>(h.collider.gameObject) ?? h.collider.gameObject;
+                    handlerName = "Physics.Raycast";
+                    if (data != null) ExecuteEvents.Execute(dispatchedTarget, data, ExecuteEvents.pointerClickHandler);
+                    dispatchedTarget.SendMessage("OnMouseDown", SendMessageOptions.DontRequireReceiver);
+                    dispatchedTarget.SendMessage("OnMouseUp", SendMessageOptions.DontRequireReceiver);
+                    return true;
+                }
                 var h2 = UnityEngine.Physics2D.GetRayIntersection(ray);
-                if (h2.collider != null) { dispatchedTarget = h2.collider.gameObject; if (data != null) ExecuteEvents.Execute(dispatchedTarget, data, ExecuteEvents.pointerClickHandler); dispatchedTarget.SendMessage("OnMouseDown", SendMessageOptions.DontRequireReceiver); return true; }
+                if (h2.collider != null)
+                {
+                    dispatchedTarget = ExecuteEvents.GetEventHandler<IPointerClickHandler>(h2.collider.gameObject) ?? h2.collider.gameObject;
+                    handlerName = "Physics2D.GetRayIntersection";
+                    if (data != null) ExecuteEvents.Execute(dispatchedTarget, data, ExecuteEvents.pointerClickHandler);
+                    dispatchedTarget.SendMessage("OnMouseDown", SendMessageOptions.DontRequireReceiver);
+                    dispatchedTarget.SendMessage("OnMouseUp", SendMessageOptions.DontRequireReceiver);
+                    return true;
+                }
             }
             return false;
         }
