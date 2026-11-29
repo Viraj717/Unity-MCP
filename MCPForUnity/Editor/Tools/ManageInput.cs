@@ -28,10 +28,13 @@ namespace MCPForUnity.Editor.Tools
                 string target = p["target"]?.ToString();
                 if (!TryPoint(p["position"], target, out from))
                     return new ErrorResponse("Provide position=[x,y] in Game/Device Simulator pixels, or a target GameObject name/path with a visible RectTransform or Collider.");
+                // Image/screenshot coordinates use a top-left origin; Unity screen points use bottom-left.
+                if (p["position"] is JArray) from.y = Screen.height - from.y;
                 if (action == "drag")
                 {
                     if (!TryPoint(p["end_position"], p["end_target"]?.ToString(), out to))
                         return new ErrorResponse("drag requires end_position=[x,y] or end_target.");
+                    if (p["end_position"] is JArray) to.y = Screen.height - to.y;
                     if (!Dispatch(from, PointerEventData.InputButton.Left, true, out var dragTarget, out var dragHandler))
                         return new ErrorResponse("No UI or physics target was hit at the drag start.");
                     DispatchDragEnd(to, dragTarget);

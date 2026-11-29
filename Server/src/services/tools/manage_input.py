@@ -14,7 +14,7 @@ from transport.legacy.unity_connection import async_send_command_with_retry
     group="core",
     description=(
         "Dispatch fast click, double-click, tap, or drag input directly into a running Unity game. "
-        "Use position=[x,y] in Game View or Device Simulator pixel coordinates, or target a visible "
+        "Use position=[x,y] in screenshot coordinates (origin at top-left) for Game View or Device Simulator, or target a visible "
         "GameObject by name/path. Supports live EventSystem UI and 2D/3D collider targets in Play mode."
     ),
     annotations=ToolAnnotations(title="Manage Input", destructiveHint=True),
@@ -22,9 +22,9 @@ from transport.legacy.unity_connection import async_send_command_with_retry
 async def manage_input(
     ctx: Context,
     action: Annotated[Literal["ping", "click", "double_click", "tap", "drag"], "Pointer action."],
-    position: Annotated[list[float] | None, "Start/click point [x,y] in Game View or Device Simulator pixels."] = None,
+    position: Annotated[list[float] | None, "Start/click point [x,y] in screenshot pixels, origin at top-left."] = None,
     target: Annotated[str | None, "Visible GameObject name or hierarchy path; alternative to position."] = None,
-    end_position: Annotated[list[float] | None, "Drag destination [x,y]."] = None,
+    end_position: Annotated[list[float] | None, "Drag destination [x,y] in screenshot pixels, origin at top-left."] = None,
     end_target: Annotated[str | None, "Drag destination GameObject name/path."] = None,
     coordinate_space: Annotated[Literal["game_view", "device_simulator"] | None, "Coordinate space used for reporting/validation."] = None,
 ) -> dict[str, Any]:
