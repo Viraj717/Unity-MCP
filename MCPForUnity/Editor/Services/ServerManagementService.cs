@@ -346,6 +346,20 @@ namespace MCPForUnity.Editor.Services
                 string effectiveLog = launchLog ?? Path.Combine(Path.GetTempPath(), "mcp-for-unity-server-launch.log");
                 var startInfo = CreateHeadlessProcessStartInfo(launchCommand, effectiveLog);
 
+                // uvx may need to clone this monorepo to install the Python server. Windows
+                // Git otherwise rejects a long upstream test-fixture path during checkout.
+                // Scope core.longpaths to this launch and preserve any inherited Git config.
+                if (Application.platform == RuntimePlatform.WindowsEditor)
+                {
+                    string configuredCount = startInfo.EnvironmentVariables["GIT_CONFIG_COUNT"];
+                    int gitConfigCount;
+                    if (!int.TryParse(configuredCount, out gitConfigCount) || gitConfigCount < 0)
+                        gitConfigCount = 0;
+                    startInfo.EnvironmentVariables["GIT_CONFIG_KEY_" + gitConfigCount] = "core.longpaths";
+                    startInfo.EnvironmentVariables["GIT_CONFIG_VALUE_" + gitConfigCount] = "true";
+                    startInfo.EnvironmentVariables["GIT_CONFIG_COUNT"] = (gitConfigCount + 1).ToString();
+                }
+
                 // The headless shell is not a login shell, so it does not inherit the user's
                 // profile PATH (on macOS, GUI-launched Unity has a minimal PATH). Prepend the
                 // platform uv/uvx locations so a bare `uvx`/`uv` resolves the same way the old
