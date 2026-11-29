@@ -9,7 +9,7 @@ using UnityEngine.EventSystems;
 namespace MCPForUnity.Editor.Tools
 {
     /// <summary>Dispatches fast pointer actions to Unity's live EventSystem and physics.</summary>
-    [McpForUnityTool("manage_input", AutoRegister = false)]
+    [McpForUnityTool("manage_input")]
     public static class ManageInput
     {
         public static object HandleCommand(JObject p)
