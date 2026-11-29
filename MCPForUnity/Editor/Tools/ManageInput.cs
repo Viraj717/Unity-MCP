@@ -56,7 +56,7 @@ namespace MCPForUnity.Editor.Tools
             GameObject go = GameObject.Find(target);
             if (go == null)
             {
-                foreach (var candidate in Resources.FindObjectsOfTypeAll<GameObject>())
+                foreach (var candidate in UnityEngine.Resources.FindObjectsOfTypeAll<GameObject>())
                     if (candidate.scene.IsValid() && (candidate.name == target || GetPath(candidate.transform) == target)) { go = candidate; break; }
             }
             if (go == null) return false;
@@ -109,9 +109,9 @@ namespace MCPForUnity.Editor.Tools
             if (cam != null)
             {
                 Ray ray = cam.ScreenPointToRay(position);
-                if (Physics.Raycast(ray, out var h))
+                if (UnityEngine.Physics.Raycast(ray, out var h))
                 { dispatchedTarget = h.collider.gameObject; if (data != null) ExecuteEvents.Execute(dispatchedTarget, data, ExecuteEvents.pointerClickHandler); dispatchedTarget.SendMessage("OnMouseDown", SendMessageOptions.DontRequireReceiver); return true; }
-                var h2 = Physics2D.GetRayIntersection(ray);
+                var h2 = UnityEngine.Physics2D.GetRayIntersection(ray);
                 if (h2.collider != null) { dispatchedTarget = h2.collider.gameObject; if (data != null) ExecuteEvents.Execute(dispatchedTarget, data, ExecuteEvents.pointerClickHandler); dispatchedTarget.SendMessage("OnMouseDown", SendMessageOptions.DontRequireReceiver); return true; }
             }
             return false;
