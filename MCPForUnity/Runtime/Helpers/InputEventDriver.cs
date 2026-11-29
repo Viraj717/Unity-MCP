@@ -4,7 +4,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using UnityEngine;
 
-namespace MCPForUnity.Editor.Tools
+namespace MCPForUnity.Runtime.Helpers
 {
     /// <summary>Queues actual Input System mouse events so gameplay Update methods receive them.</summary>
     public sealed class InputEventDriver : MonoBehaviour
@@ -16,17 +16,20 @@ namespace MCPForUnity.Editor.Tools
             var tcs = new TaskCompletionSource<(bool, string, string)>();
             var go = new GameObject("MCP Input Event Driver") { hideFlags = HideFlags.HideAndDontSave };
             var driver = go.AddComponent<InputEventDriver>();
+            if (driver == null)
+            {
+                UnityEngine.Object.Destroy(go);
+                tcs.TrySetResult((false, "Unity could not create the runtime input driver.", "unavailable"));
+                return tcs.Task;
+            }
             driver.StartCoroutine(driver.Run(position, Mathf.Clamp(clicks, 1, 2), tcs));
             return tcs.Task;
         }
 
         private IEnumerator Run(Vector2 position, int clicks, TaskCompletionSource<(bool, string, string)> tcs)
         {
-            string backend = "Input System Mouse";
-            object inputSystem;
-            object pos;
-            object button;
-            string error = ResolveMouse(out inputSystem, out pos, out button);
+            const string backend = "Input System Mouse";
+            string error = ResolveMouse(out object inputSystem, out object pos, out object button);
             if (error != null)
             {
                 tcs.TrySetResult((false, error, "unavailable"));
